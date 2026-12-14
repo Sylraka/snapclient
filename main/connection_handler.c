@@ -98,32 +98,25 @@ void setup_network(esp_netif_t** netif) {
       mdns_print_results(r);
       ESP_LOGI(TAG, "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n");
 
-      mdns_result_t* re = r;
-      while (re) {
-        mdns_ip_addr_t* a = re->addr;
-        if (a == NULL) {
-          // No address in this result, skip to next
-          re = re->next;
-          continue;
-        }
+      mdns_result_t* selected = NULL;
+      mdns_ip_addr_t* selected_addr = NULL;
+
+      for (mdns_result_t* result = r; result && !selected_addr;
+           result = result->next) {
+        for (mdns_ip_addr_t* addr = result->addr; addr; addr = addr->next) {
 #if CONFIG_SNAPCLIENT_CONNECT_IPV6
-        if (a->addr.type == IPADDR_TYPE_V6) {
-          *netif = re->esp_netif;
-          break;
-        }
-
-        // TODO: fall back to IPv4 if no IPv6 was available
+          if (addr->addr.type == IPADDR_TYPE_V6) {
 #else
-        if (a->addr.type == IPADDR_TYPE_V4) {
-          *netif = re->esp_netif;
-          break;
-        }
+          if (addr->addr.type == IPADDR_TYPE_V4) {
 #endif
-
-        re = re->next;
+            selected = result;
+            selected_addr = addr;
+            break;
+          }
+        }
       }
 
-      if (!re || !re->addr) {
+      if (!selected_addr) {
         mdns_query_results_free(r);
 
         ESP_LOGW(TAG, "didn't find any valid IP in MDNS query");
@@ -131,8 +124,9 @@ void setup_network(esp_netif_t** netif) {
         continue;
       }
 
-      ip_addr_copy(remote_ip, re->addr->addr);
-      remotePort = r->port;
+      *netif = selected->esp_netif;
+      ip_addr_copy(remote_ip, selected_addr->addr);
+      remotePort = selected->port;
 
       mdns_query_results_free(r);
 
